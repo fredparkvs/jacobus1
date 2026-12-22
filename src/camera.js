@@ -6,6 +6,8 @@ const damp = (from, to, rate, dt) => from + (to - from) * (1 - Math.exp(-rate * 
 export function createChaseCamera(calm) {
   const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 900);
   const look = new THREE.Vector3();
+  const show = new THREE.Vector3();
+  const aim = new THREE.Vector3();
   let heading = null;
   let lateral = 0;
   let widen = 0;
@@ -16,7 +18,8 @@ export function createChaseCamera(calm) {
     resize(w, h) {
       aspect = w / h;
     },
-    update(road, car, origin, dt) {
+    // intro: 1 shows the parked car from the side for the title, 0 is the driving view.
+    update(road, car, origin, dt, intro = 0) {
       const here = road.at(car.s);
       heading = heading === null || calm() ? here.h : damp(heading, here.h, 4, dt);
       lateral = damp(lateral, car.lateral, 6, dt);
@@ -47,6 +50,18 @@ export function createChaseCamera(calm) {
         );
         const ahead = road.at(car.s + 14, lateral * 0.8); // looks a little into the bend
         look.set(ahead.x - origin.x, ahead.y - origin.y + (wide ? 0.7 : 0.4), ahead.z - origin.z);
+      }
+      if (intro > 0) {
+        const t = intro * intro * (3 - 2 * intro);
+        const fx = Math.sin(here.h);
+        const fz = -Math.cos(here.h);
+        const back = wide ? 4.6 : 7.6;
+        const out = wide ? -3.9 : -3.4; // to the left of the car
+        show.set(carPos.x - origin.x - fx * back - fz * out, carPos.y - origin.y + (wide ? 1.7 : 2.5), carPos.z - origin.z - fz * back + fx * out);
+        const lead = wide ? 2.5 : 0.5;
+        aim.set(carPos.x - origin.x + fx * lead, carPos.y - origin.y + (wide ? 0.9 : 1.1), carPos.z - origin.z + fz * lead);
+        camera.position.lerp(show, t);
+        look.lerp(aim, t);
       }
       camera.lookAt(look);
     },

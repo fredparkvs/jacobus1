@@ -17,7 +17,24 @@ async function run(name, viewport) {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('request', (r) => !/^(file|data|blob):/.test(r.url()) && requests.push(r.url()));
   await page.goto(file);
-  await page.waitForFunction(() => window.__sundayDrive?.car.s > 30, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__sundayDrive, null, { timeout: 30000 });
+  await page.waitForTimeout(800);
+  const parked = await page.evaluate(() => window.__sundayDrive.car.s);
+  await page.waitForTimeout(500);
+  assert.equal(await page.evaluate(() => window.__sundayDrive.car.s), parked, 'parked on the title screen');
+  if (shots) await page.screenshot({ path: `${shots}/${name}-title.png` });
+  await page.click('#start');
+  await page.waitForFunction(() => window.__sundayDrive.car.s > 90, null, { timeout: 30000 });
+  const sound = await page.evaluate(() => window.__sundayDrive.audio());
+  assert.equal(sound.state, 'running', 'one tap starts the sound');
+  assert.ok(sound.notes > 4, 'music is playing');
+  await page.click('#radio');
+  assert.equal(await page.evaluate(() => window.__sundayDrive.audio().station), 'neon');
+  await page.click('#gear');
+  await page.check('#set-muted');
+  await page.selectOption('#set-units', 'mph');
+  if (shots) await page.screenshot({ path: `${shots}/${name}-settings.png` });
+  await page.click('#gear');
   const state = () => page.evaluate(() => ({ ...window.__sundayDrive.car }));
   if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
 
@@ -44,6 +61,8 @@ async function run(name, viewport) {
     document.dispatchEvent(new Event('visibilitychange'));
   }, hidden);
   await setHidden(true);
+  await page.waitForTimeout(200);
+  assert.equal((await page.evaluate(() => window.__sundayDrive.audio())).state, 'suspended', 'music pauses when hidden');
   const frozen = (await state()).s;
   await page.waitForTimeout(1500);
   assert.equal((await state()).s, frozen, 'nothing moves while hidden');
@@ -65,6 +84,21 @@ async function run(name, viewport) {
   assert.equal(size[0], height, 'canvas follows rotation');
   assert.ok(Math.abs(size[2] - height / width) < 0.02, 'drawing buffer matches');
   assert.ok(size[3] <= width, 'no page scroll');
+
+  const wheel = (await state()).lateral;
+  await page.keyboard.down('ArrowLeft');
+  await page.waitForTimeout(700);
+  await page.keyboard.up('ArrowLeft');
+  assert.ok((await state()).lateral < wheel - 0.3, 'arrow keys steer');
+  await page.keyboard.press('r');
+  assert.equal(await page.evaluate(() => window.__sundayDrive.audio().station), 'desert', 'R changes station');
+  await page.keyboard.press('r');
+  await page.keyboard.press('r');
+
+  await page.reload();
+  await page.waitForFunction(() => window.__sundayDrive, null, { timeout: 30000 });
+  assert.equal(await page.textContent('#radio'), 'NEON DRIVE 101.7', 'station is remembered');
+  assert.ok(await page.isChecked('#set-muted'), 'mute is remembered');
 
   const triangles = await page.evaluate(() => window.__sundayDrive.carTriangles());
   assert.ok(triangles < 15000, `car triangles: ${triangles}`);
