@@ -18,7 +18,9 @@ const STOPS = [
   page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/GPU stall|GL Driver/.test(m.text()) && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(file);
-  await page.waitForFunction(() => window.__sundayDrive?.car.s > 10, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__sundayDrive, null, { timeout: 30000 });
+  await page.click('#start');
+  await page.waitForFunction(() => window.__sundayDrive.car.s > 10, null, { timeout: 30000 });
   for (const [name, distance, clock] of STOPS) {
     await page.evaluate(([d, c]) => {
       window.__sundayDrive.car.s = d;
@@ -31,6 +33,14 @@ const STOPS = [
     assert.ok(triangles < 150000, 'triangles stay phone friendly');
     if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
   }
+  // Meet the oncoming car.
+  await page.evaluate(() => {
+    window.__sundayDrive.car.s = 12000;
+    Object.assign(window.__sundayDrive.traffic[0], { active: true, s: 12075, lateral: -2.1 });
+    window.__sundayDrive.setClock(240);
+  });
+  await page.waitForTimeout(900);
+  if (shots) await page.screenshot({ path: `${shots}/traffic.png` });
   assert.deepEqual(errors, []);
   console.log('ok tour: no errors or warnings');
   await browser.close();

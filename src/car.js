@@ -8,6 +8,7 @@ const GLASS = new THREE.MeshPhongMaterial({ color: 0x180d2e, shininess: 160, spe
 const BLACK = new THREE.MeshLambertMaterial({ color: 0x0c0a10, flatShading: true });
 const METAL = new THREE.MeshPhongMaterial({ color: 0xcfd2dc, shininess: 120, flatShading: true });
 const LAMP = new THREE.MeshBasicMaterial({ color: 0xff2a3d });
+const LENS = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
 const AMBER = new THREE.MeshBasicMaterial({ color: 0xff8a1f });
 
 // Side profile as [forward, height], with the slanted rear wheel arch.
@@ -201,7 +202,7 @@ export function createCarModel() {
     }
   }
   // Panels are flat, so every finish is drawn from both sides.
-  for (const m of [PAINT, SHADE, GLASS, BLACK, METAL, LAMP, AMBER]) m.side = THREE.DoubleSide;
+  for (const m of [PAINT, SHADE, GLASS, BLACK, METAL, LAMP, LENS, AMBER]) m.side = THREE.DoubleSide;
   fuse(body);
 
   // Light trails behind the tail lamps, which show up after dark.
@@ -229,14 +230,84 @@ export function createCarModel() {
     }
   };
 
+  // Scissor doors: hinged at the front, swinging up.
+  const doors = [-1, 1].map((s) => {
+    const hinge = new THREE.Group();
+    hinge.position.set(s * 0.93, 0.62, -0.78);
+    const at = (x, y, f) => [s * x - s * 0.93, y - 0.62, f - 0.78];
+    const skin = panel([at(0.945, 0.32, 0.72), at(0.95, 0.32, -0.55), at(0.925, 0.78, -0.55), at(0.91, 0.75, 0.72)], PAINT);
+    const glass = panel([at(0.91, 0.75, 0.72), at(0.925, 0.78, -0.55), at(0.6, 1.08, -0.55), at(0.6, 1.08, -0.08)], GLASS);
+    hinge.add(skin, glass);
+    hinge.visible = false;
+    body.add(hinge);
+    const opening = panel([[s * 0.937, 0.34, 0.7], [s * 0.942, 0.34, -0.53], [s * 0.915, 0.77, -0.53], [s * 0.9, 0.74, 0.7]], BLACK);
+    opening.visible = false;
+    body.add(opening);
+    return { hinge, opening };
+  });
+  const setDoors = (open) => {
+    for (const { hinge, opening } of doors) {
+      hinge.visible = opening.visible = open > 0.01;
+      hinge.rotation.x = -1.05 * open;
+    }
+  };
+
+  // Pop-up headlamps and the beams they throw.
+  const lamps = [-1, 1].map((s) => {
+    const pod = new THREE.Group();
+    pod.position.set(s * 0.52, 0.55, -1.62);
+    pod.add(box(0.3, 0.14, 0.2, 0, 0.07, 0, PAINT), box(0.24, 0.09, 0.02, 0, 0.075, 0.11, LENS));
+    body.add(pod);
+    return pod;
+  });
+  const beam = new THREE.MeshBasicMaterial({
+    color: 0xffe9a8, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexColors: true, side: THREE.DoubleSide,
+  });
+  for (const s of [-1, 1]) {
+    const geo = new THREE.PlaneGeometry(1, 11).rotateX(-Math.PI / 2).translate(s * 0.55, 0.04, -7.6);
+    const p = geo.attributes.position;
+    const fade = [];
+    for (let i = 0; i < p.count; i++) {
+      const near = p.getZ(i) > -5;
+      if (!near) p.setX(i, p.getX(i) * 2.2 - s * 0.4);
+      fade.push(...(near ? [1, 1, 1] : [0, 0, 0]));
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(fade, 3));
+    root.add(new THREE.Mesh(geo, beam));
+  }
+
+  // Number plate.
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 80;
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#12306e';
+  c.fillRect(0, 0, 256, 80);
+  c.fillStyle = '#ffd23f';
+  c.font = '900 52px system-ui, sans-serif';
+  c.textAlign = 'center';
+  c.fillText('SUNDAY', 128, 59, 236);
+  const plate = new THREE.CanvasTexture(canvas);
+  plate.colorSpace = THREE.SRGBColorSpace;
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.155), new THREE.MeshBasicMaterial({ map: plate }));
+  face.position.set(0, 0.585, 2.1);
+  body.add(face);
+
   // A little self-light keeps the paint orange after dark.
   const setNight = (night) => {
+    const up = Math.max(0, Math.min(1, (night - 0.35) * 5));
+    for (const pod of lamps) {
+      pod.visible = up > 0.02;
+      pod.scale.y = up;
+    }
+    beam.opacity = up * 0.22;
     PAINT.emissive.setHex(0xff7a00).multiplyScalar(night * 0.3);
     SHADE.emissive.setHex(0xb85a00).multiplyScalar(night * 0.25);
     trail.opacity = night * 0.6;
   };
 
-  return { root, body, spins, steers, setReflection, setNight };
+  return { root, body, spins, steers, setReflection, setNight, setDoors };
 }
 
 export function animateCar(model, car, dt, time, calm) {
