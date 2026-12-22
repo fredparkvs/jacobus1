@@ -109,6 +109,19 @@ renderer.setAnimationLoop((now) => {
   renderer.render(scene, chase.camera);
 });
 
+// Keep the drive's place if the hosting page reloads with a new version.
+const hot = window.claude?.hot;
+const restore = (data) => {
+  if (Number.isFinite(data?.s)) {
+    car.s = data.s;
+    car.lateral = data.lateral;
+    chase.hood = data.hood;
+  }
+};
+hot?.snapshot?.(() => ({ s: car.s, lateral: car.lateral, hood: chase.hood }));
+if (hot?.ready) hot.ready(restore);
+else restore(hot?.data);
+
 // Read-only hook used by the automated tests.
 window.__sundayDrive = {
   car,
