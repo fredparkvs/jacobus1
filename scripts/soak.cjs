@@ -59,10 +59,12 @@ fs.copyFileSync(path.resolve('dist/sunday-drive.html'), copy);
   await browser.close();
   fs.rmSync(copy);
 
-  const early = samples.slice(1, 6);
+  // Scenery loads the first time it appears, so the baseline starts once both regions have been seen
+  // (one full coast and desert takes about 7 minutes).
+  const early = samples.slice(7, 12);
   const late = samples.slice(-5);
   const mean = (list, key) => list.reduce((a, b) => a + b[key], 0) / list.length;
-  if (samples.length >= 10) {
+  if (samples.length >= 17) {
     assert.ok(mean(late, 'heap') < mean(early, 'heap') + 10, 'memory stays flat');
     assert.ok(mean(late, 'geometries') <= mean(early, 'geometries') + 3, 'no geometry build-up');
     assert.ok(mean(late, 'fps') > mean(early, 'fps') * 0.7, 'no stutter build-up');
