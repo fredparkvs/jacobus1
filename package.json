@@ -1,13 +1,14 @@
 {
   "name": "sunday-drive",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build && node scripts/finalize.mjs",
     "test": "node --test test/*.test.js",
-    "e2e": "node scripts/e2e.cjs && node scripts/tour.cjs"
+    "e2e": "node scripts/e2e.cjs && node scripts/tour.cjs",
+    "site": "node scripts/site.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"

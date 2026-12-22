@@ -285,7 +285,7 @@ window.__sundayDrive = {
   setClock: (seconds) => (clock = seconds),
   audio: audio.stats,
   traffic: traffic.cars,
-  stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, level: quality.level, paused, started }),
+  stats: () => ({ geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, level: quality.level, paused, started }),
   carTriangles() {
     let n = 0;
     model.root.traverse((m) => {
