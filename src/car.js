@@ -287,7 +287,7 @@ export function createCarModel() {
   c.fillStyle = '#ffd23f';
   c.font = '900 52px system-ui, sans-serif';
   c.textAlign = 'center';
-  c.fillText('SUNDAY', 128, 59, 236);
+  c.fillText('JACOBUS', 128, 59, 236);
   const plate = new THREE.CanvasTexture(canvas);
   plate.colorSpace = THREE.SRGBColorSpace;
   const face = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.155), new THREE.MeshBasicMaterial({ map: plate }));
