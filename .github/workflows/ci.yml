@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm install --no-save playwright@1.63.0
+      - run: npx playwright install --with-deps chromium webkit
+      - run: node scripts/e2e.cjs
+      - run: node scripts/e2e.cjs
+        env:
+          BROWSER: webkit
+      - run: node scripts/tour.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sunday-drive
+          path: dist/sunday-drive.html
+
+  # Publishes the file as a GitHub release the first time a new version lands on main.
+  release:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sunday-drive
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag already released"
+          else
+            gh release create "$tag" sunday-drive.html --target "$GITHUB_SHA" --title "Sunday Drive $tag" \
+              --notes "Download sunday-drive.html and open it in a browser. On phones, use the web link instead: iPhones only preview HTML attachments."
+          fi
+
+  # Puts the game on GitHub Pages, once Pages is switched on in the repository settings.
+  pages-check:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: read
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+      url: ${{ steps.check.outputs.url }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if url=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url); then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "url=$url" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::GitHub Pages is off. Settings, Pages, Source: GitHub Actions, then run this workflow again."
+          fi
+
+  pages:
+    needs: pages-check
+    if: needs.pages-check.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sunday-drive
+          path: dist
+      - run: node scripts/site.mjs
+        env:
+          SITE_URL: ${{ needs.pages-check.outputs.url }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-site
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -5,11 +5,15 @@ const assert = require('node:assert/strict');
 
 const file = 'file://' + path.resolve('dist/sunday-drive.html');
 const shots = process.env.SHOTS;
+// WebKit is the engine behind iPhone Safari. CI runs both.
+const engine = process.env.BROWSER === 'webkit' ? webkit : chromium;
 
 async function run(name, viewport) {
-  const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
+  const browser = await engine.launch(engine === chromium ? { args: ['--enable-unsafe-swiftshader'] } : {});
   const context = await browser.newContext({ viewport, deviceScaleFactor: shots ? 2 : 1, hasTouch: true, isMobile: true });
-  await context.setOffline(true);
+  // WebKit cannot open a local file while "offline", so cut off the web by routing instead.
+  if (engine === webkit) await context.route(/^(https?|wss?):/, (route) => route.abort());
+  else await context.setOffline(true);
   const page = await context.newPage();
   const errors = [];
   const requests = [];
@@ -104,7 +108,7 @@ async function run(name, viewport) {
   assert.ok(triangles < 15000, `car triangles: ${triangles}`);
   assert.deepEqual(errors, []);
   assert.deepEqual(requests, []);
-  console.log(`ok ${name}: car ${triangles} triangles, no errors, no network requests`);
+  console.log(`ok ${engine.name()} ${name}: car ${triangles} triangles, no errors, no network requests`);
   await browser.close();
 }
 
