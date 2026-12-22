@@ -11,7 +11,9 @@ const engine = process.env.BROWSER === 'webkit' ? webkit : chromium;
 async function run(name, viewport) {
   const browser = await engine.launch(engine === chromium ? { args: ['--enable-unsafe-swiftshader'] } : {});
   const context = await browser.newContext({ viewport, deviceScaleFactor: shots ? 2 : 1, hasTouch: true, isMobile: true });
-  await context.setOffline(true);
+  // WebKit cannot open a local file while "offline", so cut off the web by routing instead.
+  if (engine === webkit) await context.route(/^(https?|wss?):/, (route) => route.abort());
+  else await context.setOffline(true);
   const page = await context.newPage();
   const errors = [];
   const requests = [];
