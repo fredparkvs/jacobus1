@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build && node scripts/finalize.mjs",
     "test": "node --test test/*.test.js",
-    "e2e": "node scripts/e2e.cjs"
+    "e2e": "node scripts/e2e.cjs && node scripts/tour.cjs"
   },
   "dependencies": {
     "three": "^0.188.0"

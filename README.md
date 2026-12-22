@@ -7,6 +7,9 @@ The plan is in [issue #1](../../issues/1).
 ## Play
 Drag left or right anywhere to steer. Hold GO, or use a second finger, to go faster. VIEW switches camera.
 
+## The journey
+You start on the California coast at dusk, cross a long bridge, and roll into the desert after about three and a half minutes. The two keep alternating, and the light moves from dusk to night and back every ten minutes.
+
 ## Build
     npm install
     npm run build    # writes dist/sunday-drive.html, a single self-contained file

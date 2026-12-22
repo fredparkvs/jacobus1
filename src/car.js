@@ -1,5 +1,6 @@
 // An original early-70s wedge, built in code. Forward is -z; units are metres.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const PAINT = new THREE.MeshPhongMaterial({ color: 0xffa60a, shininess: 90, specular: 0x886655, flatShading: true });
 const SHADE = new THREE.MeshLambertMaterial({ color: 0xb86a00, flatShading: true });
@@ -69,9 +70,7 @@ function panel(corners, material) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3));
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, material.clone());
-  mesh.material.side = THREE.DoubleSide;
-  return mesh;
+  return new THREE.Mesh(geo, material);
 }
 
 const box = (w, h, l, x, y, f, material) => {
@@ -116,6 +115,22 @@ function glowTexture() {
   tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
+}
+
+// Join a group's parts that share a finish, so the car costs only a few draw calls.
+function fuse(group) {
+  const byFinish = new Map();
+  for (const mesh of group.children.filter((c) => c.isMesh)) {
+    mesh.updateMatrix();
+    const geo = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+    geo.deleteAttribute('uv');
+    geo.applyMatrix4(mesh.matrix);
+    const key = `${mesh.material.type}-${mesh.material.color.getHex()}`;
+    if (!byFinish.has(key)) byFinish.set(key, { material: mesh.material, parts: [] });
+    byFinish.get(key).parts.push(geo);
+    group.remove(mesh);
+  }
+  for (const { material, parts } of byFinish.values()) group.add(new THREE.Mesh(mergeGeometries(parts), material));
 }
 
 export function createCarModel() {
@@ -178,13 +193,50 @@ export function createCarModel() {
       const hub = new THREE.Group();
       hub.position.set(s * x, 0.32, -f);
       const w = wheel(width);
+      fuse(w);
       hub.add(w);
       root.add(hub);
       spins.push(w);
       if (front) steers.push(hub);
     }
   }
-  return { root, body, spins, steers };
+  // Panels are flat, so every finish is drawn from both sides.
+  for (const m of [PAINT, SHADE, GLASS, BLACK, METAL, LAMP, AMBER]) m.side = THREE.DoubleSide;
+  fuse(body);
+
+  // Light trails behind the tail lamps, which show up after dark.
+  const trail = new THREE.MeshBasicMaterial({
+    color: 0xff2a5a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexColors: true, side: THREE.DoubleSide,
+  });
+  for (const s of [-1, 1]) {
+    const geo = new THREE.PlaneGeometry(0.34, 1.6, 1, 1).rotateX(-Math.PI / 2).translate(s * 0.6, 0.55, 2.9);
+    const fade = [];
+    for (let i = 0; i < geo.attributes.position.count; i++) {
+      const v = geo.attributes.position.getZ(i) < 3 ? 1 : 0;
+      fade.push(v, v, v);
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(fade, 3));
+    body.add(new THREE.Mesh(geo, trail));
+  }
+
+  const setReflection = (texture) => {
+    for (const [material, amount] of [[PAINT, 0.22], [GLASS, 0.65], [METAL, 0.6]]) {
+      material.envMap = texture;
+      material.combine = THREE.MixOperation;
+      material.reflectivity = amount;
+      material.needsUpdate = true;
+    }
+  };
+
+  // A little self-light keeps the paint orange after dark.
+  const setNight = (night) => {
+    PAINT.emissive.setHex(0xff7a00).multiplyScalar(night * 0.3);
+    SHADE.emissive.setHex(0xb85a00).multiplyScalar(night * 0.25);
+    trail.opacity = night * 0.6;
+  };
+
+  return { root, body, spins, steers, setReflection, setNight };
 }
 
 export function animateCar(model, car, dt, time, calm) {
