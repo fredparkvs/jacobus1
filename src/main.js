@@ -1,0 +1,136 @@
+import * as THREE from 'three';
+import { Road } from './road.js';
+import { createCar, updateCar } from './drive.js';
+import { createCarModel, animateCar } from './car.js';
+import { createWorld } from './world.js';
+import { createChaseCamera } from './camera.js';
+import { createInput } from './input.js';
+import { Quality, LEVELS } from './quality.js';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('view');
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+} catch (err) {
+  $('error').style.display = 'grid';
+  throw err;
+}
+
+const SKY = 0x5a1d6e;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(SKY);
+scene.fog = new THREE.Fog(SKY, 80, 560);
+scene.add(new THREE.HemisphereLight(0xffb3e6, 0x2a1050, 1.9));
+const sun = new THREE.DirectionalLight(0xffa06a, 2.2);
+sun.position.set(-4, 6, 5);
+scene.add(sun);
+
+const road = new Road();
+const car = createCar();
+const world = createWorld(scene);
+const model = createCarModel();
+scene.add(model.root);
+
+const motion = matchMedia('(prefers-reduced-motion: reduce)');
+const calm = () => motion.matches;
+const chase = createChaseCamera(calm);
+
+let settings = LEVELS[1];
+function resize() {
+  const w = canvas.clientWidth || innerWidth;
+  const h = canvas.clientHeight || innerHeight;
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, settings.pixelRatio));
+  renderer.setSize(w, h, false);
+  chase.resize(w, h);
+}
+const quality = new Quality((next) => {
+  settings = next;
+  scene.fog.far = next.distance;
+  resize();
+});
+new ResizeObserver(resize).observe(canvas);
+resize();
+
+// Keep the screen awake where the browser allows it.
+let wakeLock = null;
+let started = false;
+async function stayAwake() {
+  try {
+    if (!wakeLock || wakeLock.released) wakeLock = await navigator.wakeLock?.request('screen');
+  } catch {
+    // Refused (low battery, unsupported frame): driving still works.
+  }
+}
+function firstTouch() {
+  started = true;
+  stayAwake();
+  setTimeout(() => ($('hint').style.opacity = 0), 2500);
+}
+const input = createInput(canvas, $('pedal'), firstTouch);
+
+$('camera').addEventListener('click', () => (chase.hood = !chase.hood));
+for (const type of ['gesturestart', 'dblclick', 'contextmenu']) {
+  document.addEventListener(type, (e) => e.preventDefault());
+}
+document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+
+let last = null;
+let time = 0;
+let paused = document.hidden;
+document.addEventListener('visibilitychange', () => {
+  paused = document.hidden;
+  last = null; // resume from where we stopped, with no jump
+  input.clear();
+  quality.reset();
+  if (!paused && started) stayAwake();
+});
+
+renderer.setAnimationLoop((now) => {
+  if (paused) return;
+  const raw = last === null ? 0 : (now - last) / 1000;
+  last = now;
+  const dt = Math.min(raw, 0.05);
+  time += dt;
+  if (raw > 0) quality.frame(raw);
+
+  updateCar(car, input.read(), dt);
+  road.ensure(car.s);
+  world.update(road, car.s, settings.posts);
+
+  const o = world.origin;
+  const p = road.at(car.s, car.lateral);
+  const next = road.at(car.s + 3, car.lateral);
+  model.root.position.set(p.x - o.x, p.y - o.y, p.z - o.z);
+  model.root.rotation.set(Math.atan2(next.y - p.y, 3), -(p.h + Math.atan2(car.side, car.speed) * 0.9), 0, 'YXZ');
+  animateCar(model, car, dt, time, calm());
+  chase.update(road, car, o, dt);
+  renderer.render(scene, chase.camera);
+});
+
+// Keep the drive's place if the hosting page reloads with a new version.
+const hot = window.claude?.hot;
+const restore = (data) => {
+  if (Number.isFinite(data?.s)) {
+    car.s = data.s;
+    car.lateral = data.lateral;
+    chase.hood = data.hood;
+  }
+};
+hot?.snapshot?.(() => ({ s: car.s, lateral: car.lateral, hood: chase.hood }));
+if (hot?.ready) hot.ready(restore);
+else restore(hot?.data);
+
+// Read-only hook used by the automated tests.
+window.__sundayDrive = {
+  car,
+  stats: () => ({ triangles: renderer.info.render.triangles, level: quality.level, paused }),
+  carTriangles() {
+    let n = 0;
+    model.root.traverse((m) => {
+      if (m.geometry) n += (m.geometry.index ?? m.geometry.attributes.position).count / 3;
+    });
+    return n;
+  },
+};
